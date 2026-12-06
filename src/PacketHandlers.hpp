@@ -3,7 +3,6 @@
 #include "Protocol.hpp"
 
 #include <array>
-#include <limits>
 
 namespace protocol {
 namespace detail {
@@ -33,18 +32,25 @@ inline constexpr std::array requests{
 };
 
 consteval auto index_requests() {
-    constexpr auto id_count = std::numeric_limits<std::uint8_t>::max() + 1;
-    std::array<const Request*, id_count> by_id{};
+    std::array<const Request*, directions_by_id.size()> by_id{};
     for (const auto& request : requests) {
         const auto id = static_cast<std::uint8_t>(request.type);
         if (by_id[id]) {
             throw "Duplicate request packet ID";
+        }
+        if (directions_by_id[id] != Direction::request) {
+            throw "Only client requests can have request handlers";
         }
         if (!request.handle || request.min_payload > request.max_payload ||
             request.max_payload > max_payload) {
             throw "Invalid request packet registration";
         }
         by_id[id] = &request;
+    }
+    for (std::size_t id = 0; id < by_id.size(); ++id) {
+        if (directions_by_id[id] == Direction::request && !by_id[id]) {
+            throw "Missing request packet handler";
+        }
     }
     return by_id;
 }

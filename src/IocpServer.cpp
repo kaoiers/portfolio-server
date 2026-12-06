@@ -3,6 +3,30 @@
 #include <algorithm>
 #include <iostream>
 
+namespace {
+
+Socket open_listener(std::uint16_t port, sockaddr_in& address) {
+    Socket listener(WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED));
+    address = loopback_address(port);
+    if (bind(listener.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
+        throw network_error("bind", WSAGetLastError());
+    }
+    if (listen(listener.get(), SOMAXCONN) == SOCKET_ERROR) {
+        throw network_error("listen", WSAGetLastError());
+    }
+    u_long nonblocking = 1;
+    if (ioctlsocket(listener.get(), FIONBIO, &nonblocking) == SOCKET_ERROR) {
+        throw network_error("ioctlsocket", WSAGetLastError());
+    }
+    int address_size = sizeof(address);
+    if (getsockname(listener.get(), reinterpret_cast<sockaddr*>(&address), &address_size) == SOCKET_ERROR) {
+        throw network_error("getsockname", WSAGetLastError());
+    }
+    return listener;
+}
+
+} // namespace
+
 IocpServer::IocpServer()
     : port_(CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 0)) {
     if (!port_) {
@@ -11,6 +35,10 @@ IocpServer::IocpServer()
 }
 
 IocpServer::~IocpServer() {
+    CloseHandle(port_);
+}
+
+void IocpServer::stop_workers() {
     {
         std::unique_lock lock(sessions_mutex_);
         for (auto& entry : sessions_) {
@@ -26,44 +54,50 @@ IocpServer::~IocpServer() {
     for (auto& worker_thread : workers_) {
         worker_thread.join();
     }
-    CloseHandle(port_);
+    workers_.clear();
 }
 
 void IocpServer::run(std::uint16_t port, HANDLE stop_event) {
-    Socket listener(WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED));
-    auto address = loopback_address(port);
-    if (bind(listener.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
-        throw network_error("bind", WSAGetLastError());
+    try {
+        sockaddr_in address{};
+        const auto listener = open_listener(port, address);
+        start_workers();
+        std::cout << "Listening on 127.0.0.1:" << ntohs(address.sin_port) << std::endl;
+        accept_connections(listener.get(), stop_event);
+    } catch (...) {
+        stop_workers();
+        throw;
     }
-    if (listen(listener.get(), SOMAXCONN) == SOCKET_ERROR) {
-        throw network_error("listen", WSAGetLastError());
-    }
-    u_long nonblocking = 1;
-    if (ioctlsocket(listener.get(), FIONBIO, &nonblocking) == SOCKET_ERROR) {
-        throw network_error("ioctlsocket", WSAGetLastError());
-    }
-    int address_size = sizeof(address);
-    if (getsockname(listener.get(), reinterpret_cast<sockaddr*>(&address), &address_size) == SOCKET_ERROR) {
-        throw network_error("getsockname", WSAGetLastError());
-    }
+    stop_workers();
+}
 
+void IocpServer::start_workers() {
     const auto worker_count = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
+    workers_.reserve(worker_count);
     for (unsigned int index = 0; index < worker_count; ++index) {
         workers_.emplace_back(&IocpServer::worker, this);
     }
-    std::cout << "Listening on 127.0.0.1:" << ntohs(address.sin_port) << std::endl;
+}
 
-    while (WaitForSingleObject(stop_event, 0) == WAIT_TIMEOUT) {
+void IocpServer::accept_connections(SOCKET listener, HANDLE stop_event) {
+    for (;;) {
+        const auto stop_status = WaitForSingleObject(stop_event, 0);
+        if (stop_status == WAIT_OBJECT_0) {
+            return;
+        }
+        if (stop_status == WAIT_FAILED) {
+            throw network_error("WaitForSingleObject", GetLastError());
+        }
         fd_set readable;
         FD_ZERO(&readable);
-        FD_SET(listener.get(), &readable);
+        FD_SET(listener, &readable);
         timeval timeout{0, 100000};
         const int ready = select(0, &readable, nullptr, nullptr, &timeout);
         if (ready == SOCKET_ERROR) {
             throw network_error("select", WSAGetLastError());
         }
         if (ready > 0) {
-            const SOCKET accepted = accept(listener.get(), nullptr, nullptr);
+            const SOCKET accepted = accept(listener, nullptr, nullptr);
             if (accepted != INVALID_SOCKET) {
                 add_session(Socket(accepted));
             } else {

@@ -15,6 +15,9 @@ public:
     void run(std::uint16_t port, HANDLE stop_event);
 
 private:
+    void start_workers();
+    void accept_connections(SOCKET listener, HANDLE stop_event);
+    void stop_workers();
     void add_session(Socket socket);
     void remove_session(ULONG_PTR key);
     void worker();

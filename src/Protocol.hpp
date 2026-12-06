@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -14,11 +15,31 @@ inline constexpr std::size_t max_payload = 60 * 1024;
 inline constexpr std::uint8_t version = 1;
 
 enum class Type : std::uint8_t {
-    ping = 1,
-    pong = 2,
-    echo_request = 3,
-    echo_response = 4,
+#define PACKET_TYPE(name, id, direction) name = id,
+#include "PacketTypes.inc"
+#undef PACKET_TYPE
 };
+
+namespace detail {
+
+enum class Direction { unassigned, request, response };
+
+inline constexpr auto directions_by_id = []() consteval {
+    std::array<Direction, 256> directions{};
+    const auto add = [&directions](Type type, Direction direction) {
+        auto& slot = directions[static_cast<std::uint8_t>(type)];
+        if (slot != Direction::unassigned) {
+            throw "Duplicate packet ID";
+        }
+        slot = direction;
+    };
+#define PACKET_TYPE(name, id, direction) add(Type::name, Direction::direction);
+#include "PacketTypes.inc"
+#undef PACKET_TYPE
+    return directions;
+}();
+
+} // namespace detail
 
 struct Header {
     std::size_t size;

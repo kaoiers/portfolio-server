@@ -17,33 +17,35 @@ bool Session::start() {
 
 bool Session::complete(bool succeeded, DWORD transferred) {
     std::scoped_lock lock(mutex_);
-    if (closing_ || !succeeded || transferred == 0) {
+    if (state_ == State::closing || !succeeded || transferred == 0) {
         return fail();
     }
 
     // 세션마다 작업 하나만 등록하므로 완료 통지를 받은 뒤 OVERLAPPED와 버퍼를 재사용할 수 있다.
     try {
-        if (sending_) {
-            sent_ += transferred;
-            if (sent_ < output_.size()) {
-                return send();
-            }
-            output_.clear();
-            sent_ = 0;
-        } else {
-            decoder_.append(std::span(input_).first(transferred),
-                [this](protocol::Type type, std::span<const std::uint8_t> payload) {
-                    const auto frame = protocol::respond(type, payload);
-                    output_.insert(output_.end(), frame.begin(), frame.end());
-                });
-            if (!output_.empty()) {
-                return send();
-            }
-        }
-        return receive();
+        return state_ == State::sending ? complete_send(transferred) : complete_receive(transferred);
     } catch (const std::exception&) {
         return fail();
     }
+}
+
+bool Session::complete_receive(DWORD transferred) {
+    decoder_.append(std::span(input_).first(transferred),
+        [this](protocol::Type type, std::span<const std::uint8_t> payload) {
+            const auto frame = protocol::respond(type, payload);
+            output_.insert(output_.end(), frame.begin(), frame.end());
+        });
+    return output_.empty() ? receive() : send();
+}
+
+bool Session::complete_send(DWORD transferred) {
+    sent_ += transferred;
+    if (sent_ < output_.size()) {
+        return send();
+    }
+    output_.clear();
+    sent_ = 0;
+    return receive();
 }
 
 void Session::close() {
@@ -52,7 +54,7 @@ void Session::close() {
 }
 
 bool Session::receive() {
-    sending_ = false;
+    state_ = State::receiving;
     operation_ = {};
     receive_flags_ = 0;
     buffer_.buf = reinterpret_cast<char*>(input_.data());
@@ -65,7 +67,7 @@ bool Session::receive() {
 }
 
 bool Session::send() {
-    sending_ = true;
+    state_ = State::sending;
     operation_ = {};
     buffer_.buf = reinterpret_cast<char*>(output_.data() + sent_);
     buffer_.len = static_cast<ULONG>(output_.size() - sent_);
@@ -77,7 +79,7 @@ bool Session::send() {
 }
 
 bool Session::fail() {
-    closing_ = true;
+    state_ = State::closing;
     socket_.close();
     return false;
 }

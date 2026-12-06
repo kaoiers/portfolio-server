@@ -17,6 +17,10 @@ public:
     void close();
 
 private:
+    enum class State { receiving, sending, closing };
+
+    bool complete_receive(DWORD transferred);
+    bool complete_send(DWORD transferred);
     bool receive();
     bool send();
     bool fail();
@@ -30,6 +34,5 @@ private:
     protocol::StreamDecoder decoder_;
     protocol::Bytes output_;
     std::size_t sent_{};
-    bool sending_{};
-    bool closing_{};
+    State state_{State::receiving};
 };
