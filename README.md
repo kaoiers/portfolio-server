@@ -1,4 +1,4 @@
-# C++20 IOCP TCP 서버
+# C++20 IOCP TCP 서버 로비 시스템
 
 Windows Winsock의 Overlapped I/O와 I/O Completion Port(IOCP)를 사용해 여러 TCP 연결의 패킷을 처리하는 포트폴리오입니다. 콘솔 클라이언트로 PING/PONG과 바이너리 Echo의 요청·응답을 확인할 수 있습니다.
 
