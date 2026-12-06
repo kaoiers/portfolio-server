@@ -1,5 +1,7 @@
 #include "Session.hpp"
 
+#include "PacketHandlers.hpp"
+
 Session::Session(Socket socket) : socket_(std::move(socket)) {}
 
 void Session::associate(HANDLE port, ULONG_PTR key) {

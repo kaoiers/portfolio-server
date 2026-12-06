@@ -76,19 +76,4 @@ private:
     Bytes pending_;
 };
 
-inline Bytes respond(Type type, std::span<const std::uint8_t> payload) {
-    switch (type) {
-    case Type::ping:
-        if (payload.empty()) {
-            return encode(Type::pong);
-        }
-        break;
-    case Type::echo_request:
-        return encode(Type::echo_response, payload);
-    default:
-        break;
-    }
-    throw std::runtime_error("Invalid request packet");
-}
-
 } // namespace protocol

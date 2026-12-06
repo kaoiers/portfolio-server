@@ -1,4 +1,4 @@
-#include "Protocol.hpp"
+#include "PacketHandlers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -57,9 +57,19 @@ int main() {
             });
         }
         rejects([&] { protocol::respond(Type::ping, payload); });
+        rejects([] { protocol::respond(Type::pong, {}); });
+        rejects([] { protocol::respond(Type::echo_response, {}); });
         rejects([] { protocol::respond(static_cast<Type>(255), {}); });
+        require(protocol::respond(Type::echo_request, {}) == protocol::encode(Type::echo_response),
+                "Empty echo payload was rejected");
 
         const Bytes maximum(protocol::max_payload, 0xff);
+        require(protocol::respond(Type::echo_request, maximum) ==
+                    protocol::encode(Type::echo_response, maximum),
+                "Maximum echo payload was rejected");
+        rejects([] {
+            protocol::respond(Type::echo_request, Bytes(protocol::max_payload + 1));
+        });
         const auto frame = protocol::encode(Type::echo_request, maximum);
         protocol::StreamDecoder decoder;
         int decoded = 0;
