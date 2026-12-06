@@ -1,0 +1,22 @@
+PROJECT_NAME           = "Portfolio Server"
+OUTPUT_LANGUAGE        = Korean
+OUTPUT_DIRECTORY       = build/doxygen
+INPUT                  = src README.md
+INPUT_ENCODING         = UTF-8
+FILE_PATTERNS          = *.hpp *.cpp *.inc README.md
+EXTENSION_MAPPING      = inc=C++
+USE_MDFILE_AS_MAINPAGE   = README.md
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+INTERNAL_DOCS          = YES
+SOURCE_BROWSER         = YES
+VERBATIM_HEADERS       = NO
+WARN_IF_UNDOCUMENTED   = NO
+WARN_AS_ERROR          = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = WINAPI=
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+QUIET                  = YES

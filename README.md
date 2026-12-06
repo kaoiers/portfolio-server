@@ -60,6 +60,16 @@ TCP 스트림에서 고정 길이 8바이트 헤더로 패킷 경계를 찾습�
 2. `src/PacketHandlers.hpp`에 요청 페이로드를 받아 인코딩된 응답을 반환하는 함수를 작성합니다. 길이 외에 필요한 필드 검증은 핸들러에서 수행합니다.
 3. 같은 파일의 `requests`에 요청 타입, 최소·최대 페이로드 길이, 핸들러를 한 줄로 등록합니다. 전체 패킷의 중복 ID, 요청 핸들러 누락, 응답 타입 등록, 잘못된 길이 범위는 컴파일 시 검출합니다.
 
+### Doxygen 문서
+
+Doxygen이 설치된 환경에서 저장소 루트를 열고 아래 명령을 실행합니다.
+
+```powershell
+doxygen Doxyfile
+```
+
+생성된 `build/doxygen/html/index.html`을 열면 패킷 형식과 세션·IOCP의 API 설명 및 소스 위치를 확인할 수 있습니다.
+
 ## IOCP 처리
 
 - `IocpServer`는 접속을 받아 소켓을 IOCP에 연결합니다. 워커 2~8개가 `GetQueuedCompletionStatus`에서 완료 통지를 꺼내 세션에 전달합니다. 동시 세션은 256개로 제한합니다.

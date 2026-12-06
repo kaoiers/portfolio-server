@@ -1,3 +1,5 @@
+/// @file
+/// @brief 서버 시작 및 Windows 콘솔 종료 신호 전달.
 #include "IocpServer.hpp"
 
 #include <iostream>
@@ -7,6 +9,7 @@ namespace {
 // 이벤트는 프로세스 수명 동안 유효하므로 콘솔 핸들러와 닫기 작업이 경합하지 않는다.
 HANDLE stop_event{};
 
+/// Ctrl+C와 Ctrl+Break를 서버 접속 루프가 감시하는 이벤트로 전달한다.
 BOOL WINAPI on_console_event(DWORD event) {
     if (event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT) {
         SetEvent(stop_event);

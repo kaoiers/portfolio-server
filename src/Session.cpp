@@ -1,3 +1,5 @@
+/// @file
+/// @brief IOCP 작업 완료 처리와 소켓 송수신 등록.
 #include "Session.hpp"
 
 #include "PacketHandlers.hpp"
@@ -60,6 +62,7 @@ bool Session::receive() {
     buffer_.buf = reinterpret_cast<char*>(input_.data());
     buffer_.len = static_cast<ULONG>(input_.size());
     const int result = WSARecv(socket_.get(), &buffer_, 1, nullptr, &receive_flags_, &operation_, nullptr);
+    // 즉시 성공과 WSA_IO_PENDING 모두 IOCP 완료 통지를 기다린다.
     if (result == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING) {
         return fail();
     }
@@ -72,6 +75,7 @@ bool Session::send() {
     buffer_.buf = reinterpret_cast<char*>(output_.data() + sent_);
     buffer_.len = static_cast<ULONG>(output_.size() - sent_);
     const int result = WSASend(socket_.get(), &buffer_, 1, nullptr, 0, &operation_, nullptr);
+    // 송신 완료 통지가 오기 전까지 output_이 가리키는 메모리를 유지한다.
     if (result == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING) {
         return fail();
     }

@@ -1,3 +1,5 @@
+/// @file
+/// @brief 루프백 리스너와 IOCP 워커의 시작 및 종료 구현.
 #include "IocpServer.hpp"
 
 #include <algorithm>
@@ -5,6 +7,7 @@
 
 namespace {
 
+/// 논블로킹 리스너를 열고 포트 0을 포함한 실제 바인딩 주소를 반환 인수에 기록한다.
 Socket open_listener(std::uint16_t port, sockaddr_in& address) {
     Socket listener(WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED));
     address = loopback_address(port);
@@ -140,6 +143,7 @@ void IocpServer::worker() {
         ULONG_PTR key{};
         OVERLAPPED* operation{};
         const bool succeeded = GetQueuedCompletionStatus(port_, &transferred, &key, &operation, INFINITE);
+        // 종료 통지는 OVERLAPPED 없이 게시한다. 실패한 I/O도 작업 포인터가 있으면 세션에 전달한다.
         if (!operation) {
             return;
         }

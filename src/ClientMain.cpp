@@ -1,3 +1,5 @@
+/// @file
+/// @brief PING/PONG 및 바이너리 ECHO 응답을 검증하는 콘솔 클라이언트.
 #include "Protocol.hpp"
 #include "Winsock.hpp"
 
@@ -7,6 +9,7 @@
 
 namespace {
 
+/// 부분 송신을 고려해 주어진 바이트를 모두 보낼 때까지 send를 반복한다.
 void send_all(SOCKET socket, std::span<const std::uint8_t> bytes) {
     while (!bytes.empty()) {
         const int count = send(socket, reinterpret_cast<const char*>(bytes.data()),
@@ -21,6 +24,7 @@ void send_all(SOCKET socket, std::span<const std::uint8_t> bytes) {
     }
 }
 
+/// 주어진 버퍼가 채워질 때까지 recv를 반복한다. 중간에 연결이 닫히면 예외를 던진다.
 void receive_exactly(SOCKET socket, std::span<std::uint8_t> bytes) {
     while (!bytes.empty()) {
         const int count = recv(socket, reinterpret_cast<char*>(bytes.data()),
@@ -35,6 +39,7 @@ void receive_exactly(SOCKET socket, std::span<std::uint8_t> bytes) {
     }
 }
 
+/// 헤더의 타입과 길이를 먼저 확인한 뒤 본문을 읽어 예상 바이트와 비교한다.
 void verify_response(SOCKET socket, protocol::Type expected, std::span<const std::uint8_t> payload) {
     std::array<std::uint8_t, protocol::header_size> bytes{};
     receive_exactly(socket, bytes);
