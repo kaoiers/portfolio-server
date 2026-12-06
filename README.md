@@ -4,6 +4,10 @@
 
 서버는 C++20과 Windows Winsock의 Overlapped I/O, I/O Completion Port(IOCP)를 사용해 여러 TCP 연결의 패킷을 비동기로 송수신합니다.
 
+## AI 활용
+
+프로젝트 방향은 제가 정했고, 구현 과정에서 OpenAI Codex를 사용했습니다. Codex는 패킷 핸들러 구조와 IOCP 세션 송수신 리팩토링, 멀티룸 로비 기능 구현, 통합 테스트 및 Doxygen 주석 작성에 참여했습니다. 구현 결과는 Windows x64 Release 빌드, CTest, 콘솔 클라이언트 두 개를 이용한 로비 시연으로 검증했습니다.
+
 ## 빌드와 실행
 
 Windows에서 Visual Studio 2022 이상과 **C++를 사용한 데스크톱 개발** 워크로드를 설치합니다. CMake 3.21 이상이 필요합니다. Python 3가 있으면 TCP 통합 테스트도 등록됩니다.
