@@ -1,11 +1,15 @@
 /// @file
-/// @brief PING/PONG 및 바이너리 ECHO 응답을 검증하는 콘솔 클라이언트.
-#include "Protocol.hpp"
+/// @brief PING/ECHO 검증과 로비 명령을 지원하는 콘솔 클라이언트.
+#include "LobbyPackets.hpp"
 #include "Winsock.hpp"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <exception>
 #include <iostream>
+#include <syncstream>
+#include <thread>
 
 namespace {
 
@@ -54,14 +58,127 @@ void verify_response(SOCKET socket, protocol::Type expected, std::span<const std
     }
 }
 
+struct LobbyMessage {
+    protocol::Type type;
+    protocol::Bytes payload;
+};
+
+LobbyMessage read_lobby_message(SOCKET socket) {
+    std::array<std::uint8_t, protocol::header_size> header_bytes{};
+    receive_exactly(socket, header_bytes);
+    const auto header = protocol::decode_header(header_bytes);
+    protocol::Bytes payload(header.size - header_bytes.size());
+    receive_exactly(socket, payload);
+    return {header.type, std::move(payload)};
+}
+
+/// 명령 입력과 독립적으로 방 목록과 참가자 상태를 출력한다.
+void read_lobby_events(SOCKET socket) {
+    using protocol::Type;
+    for (;;) {
+        const auto message = read_lobby_message(socket);
+        const auto text = lobby_wire::text_view(message.payload);
+        std::osyncstream output(std::cout);
+        switch (message.type) {
+        case Type::lobby_result:
+            output << text << '\n';
+            break;
+        case Type::lobby_snapshot:
+            output << text;
+            break;
+        default:
+            throw std::runtime_error("Unexpected lobby packet");
+        }
+        output << std::flush;
+    }
+}
+
+bool send_lobby_command(SOCKET socket, std::string_view line) {
+    using protocol::Type;
+    struct Command {
+        std::string_view name;
+        Type type;
+        std::size_t max_argument;
+    };
+    constexpr std::array commands{
+        Command{"list", Type::list_rooms, 0},
+        Command{"create", Type::create_room, 20},
+        Command{"join", Type::join_room, 10},
+        Command{"ready", Type::toggle_ready, 0},
+        Command{"start", Type::start_room, 0},
+        Command{"leave", Type::leave_room, 0},
+    };
+    const auto space = line.find(' ');
+    const auto name = line.substr(0, space);
+    const auto argument = space == std::string_view::npos ? std::string_view{} : line.substr(space + 1);
+    for (const auto& command : commands) {
+        if (command.name == name && argument.size() <= command.max_argument &&
+            (command.max_argument == 0 || !argument.empty())) {
+            send_all(socket, lobby_wire::encode_text(command.type, argument));
+            return true;
+        }
+    }
+    return false;
+}
+
+void run_lobby(SOCKET socket, std::string_view nickname) {
+    using protocol::Type;
+    if (nickname.empty() || nickname.size() > 20) {
+        throw std::invalid_argument("Nickname must contain 1 to 20 characters");
+    }
+    send_all(socket, lobby_wire::encode_text(Type::lobby_login, nickname));
+    const auto login = read_lobby_message(socket);
+    const auto result = lobby_wire::text_view(login.payload);
+    if (login.type != Type::lobby_result || result != "OK") {
+        throw std::runtime_error("Login failed: " + std::string(result));
+    }
+
+    constexpr auto help = "Commands: list | create NAME | join ID | ready | start | leave | quit\n";
+    std::cout << "Signed in as " << nickname << '\n' << help << std::flush;
+    std::atomic_bool stopping{};
+    std::exception_ptr read_error;
+    std::thread reader([&] {
+        try {
+            read_lobby_events(socket);
+        } catch (const std::exception& error) {
+            if (!stopping.load()) {
+                read_error = std::current_exception();
+                std::osyncstream(std::cerr) << error.what() << '\n';
+            }
+        }
+    });
+    std::exception_ptr write_error;
+    try {
+        std::string command;
+        while (std::getline(std::cin, command) && command != "quit") {
+            if (!send_lobby_command(socket, command)) {
+                std::osyncstream(std::cout) << help << std::flush;
+            }
+        }
+    } catch (...) {
+        write_error = std::current_exception();
+    }
+    stopping = true;
+    shutdown(socket, SD_BOTH);
+    reader.join();
+    if (write_error) {
+        std::rethrow_exception(write_error);
+    }
+    if (read_error) {
+        throw std::runtime_error("Lobby connection ended");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        if (argc > 3) {
-            throw std::invalid_argument("Usage: packet_client [port] [message]");
+        const bool lobby = argc > 1 && std::string_view(argv[1]) == "--lobby";
+        if ((!lobby && argc > 3) || (lobby && (argc < 3 || argc > 4))) {
+            throw std::invalid_argument("Usage: packet_client [port] [message] | --lobby NICKNAME [port]");
         }
-        const auto port = parse_port(argc > 1 ? argv[1] : "9000");
+        const char* port_argument = lobby ? (argc == 4 ? argv[3] : "9000") : (argc > 1 ? argv[1] : "9000");
+        const auto port = parse_port(port_argument);
         const std::string_view message = argc == 3 ? argv[2] : "Hello IOCP";
         const std::span payload(reinterpret_cast<const std::uint8_t*>(message.data()), message.size());
         Winsock winsock;
@@ -69,6 +186,10 @@ int main(int argc, char** argv) {
         const auto address = loopback_address(port);
         if (connect(socket.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
             throw network_error("connect", WSAGetLastError());
+        }
+        if (lobby) {
+            run_lobby(socket.get(), argv[2]);
+            return 0;
         }
         const DWORD timeout = 5000;
         if (setsockopt(socket.get(), SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout),

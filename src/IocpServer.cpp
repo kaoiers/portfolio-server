@@ -1,6 +1,7 @@
 /// @file
 /// @brief 루프백 리스너와 IOCP 워커의 시작 및 종료 구현.
 #include "IocpServer.hpp"
+#include "PacketHandlers.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -44,6 +45,7 @@ IocpServer::~IocpServer() {
 void IocpServer::stop_workers() {
     {
         std::unique_lock lock(sessions_mutex_);
+        lobby_.clear();
         for (auto& entry : sessions_) {
             entry.second->close();
         }
@@ -114,27 +116,36 @@ void IocpServer::accept_connections(SOCKET listener, HANDLE stop_event) {
 }
 
 void IocpServer::add_session(Socket socket) {
-    auto session = std::make_shared<Session>(std::move(socket));
-    ULONG_PTR key{};
-    {
-        std::scoped_lock lock(sessions_mutex_);
-        if (sessions_.size() >= max_sessions) {
-            return;
-        }
-        key = next_key_++;
-        session->associate(port_, key);
-        sessions_.emplace(key, session);
+    std::scoped_lock lock(sessions_mutex_);
+    if (sessions_.size() >= max_sessions || next_key_ == 0) {
+        return;
     }
-
-    if (!session->start()) {
-        remove_session(key);
+    const auto id = next_key_++;
+    auto session = std::make_unique<Session>(std::move(socket));
+    session->associate(port_, id);
+    auto& active = *sessions_.emplace(id, std::move(session)).first->second;
+    active.start();
+    if (active.drained()) {
+        remove_session(id);
     }
 }
 
-void IocpServer::remove_session(ULONG_PTR key) {
-    std::scoped_lock lock(sessions_mutex_);
-    sessions_.erase(key);
+void IocpServer::remove_session(Lobby::PlayerId id) {
+    sessions_.erase(id);
     sessions_changed_.notify_all();
+    if (lobby_.disconnect(id)) {
+        publish_lobby();
+    }
+}
+
+void IocpServer::publish_lobby() {
+    const auto room_list = lobby_.room_list();
+    for (const auto& [id, session] : sessions_) {
+        if (lobby_.signed_in(id)) {
+            session->enqueue(lobby_wire::encode_text(protocol::Type::lobby_snapshot,
+                                                     room_list + lobby_.member_view(id)));
+        }
+    }
 }
 
 void IocpServer::worker() {
@@ -148,13 +159,22 @@ void IocpServer::worker() {
             return;
         }
 
-        std::shared_ptr<Session> session;
-        {
-            std::scoped_lock lock(sessions_mutex_);
-            session = sessions_.at(key);
-        }
-        if (!session->complete(succeeded, transferred)) {
-            remove_session(key);
+        const auto id = static_cast<Lobby::PlayerId>(key);
+        std::scoped_lock lock(sessions_mutex_);
+        auto& session = *sessions_.at(id);
+        session.complete(operation, succeeded, transferred, [&](auto type, auto payload) {
+            protocol::LobbyContext context{lobby_, id};
+            const auto frame = protocol::respond(type, payload, &context);
+            session.enqueue(frame);
+            if (context.refresh_all) {
+                publish_lobby();
+            } else if (context.refresh_self) {
+                session.enqueue(lobby_wire::encode_text(protocol::Type::lobby_snapshot,
+                                                        lobby_.room_list() + lobby_.member_view(id)));
+            }
+        });
+        if (session.drained()) {
+            remove_session(id);
         }
     }
 }
