@@ -13,17 +13,25 @@ endif()
 
 include(CTest)
 
+add_library(portfolio_protocol STATIC
+    src/Protocol.cpp
+    src/Lobby.cpp
+    src/LobbyPackets.cpp
+    src/PacketHandlers.cpp
+)
+target_include_directories(portfolio_protocol PUBLIC src)
+
 if(WIN32)
     add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX)
-    add_executable(iocp_server src/ServerMain.cpp src/IocpServer.cpp src/Session.cpp)
-    target_link_libraries(iocp_server PRIVATE ws2_32)
-    add_executable(packet_client src/ClientMain.cpp)
-    target_link_libraries(packet_client PRIVATE ws2_32)
+    add_executable(iocp_server src/ServerMain.cpp src/IocpServer.cpp src/Session.cpp src/Winsock.cpp)
+    target_link_libraries(iocp_server PRIVATE portfolio_protocol ws2_32)
+    add_executable(packet_client src/ClientMain.cpp src/Winsock.cpp)
+    target_link_libraries(packet_client PRIVATE portfolio_protocol ws2_32)
 endif()
 
 if(BUILD_TESTING)
     add_executable(protocol_tests tests/ProtocolTests.cpp)
-    target_include_directories(protocol_tests PRIVATE src)
+    target_link_libraries(protocol_tests PRIVATE portfolio_protocol)
     add_test(NAME protocol COMMAND protocol_tests)
     if(WIN32)
         find_package(Python3 COMPONENTS Interpreter)

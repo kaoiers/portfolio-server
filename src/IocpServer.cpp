@@ -1,10 +1,13 @@
 /// @file
 /// @brief 루프백 리스너와 IOCP 워커의 시작 및 종료 구현.
 #include "IocpServer.hpp"
+
+#include "LobbyPackets.hpp"
 #include "PacketHandlers.hpp"
 
 #include <algorithm>
 #include <iostream>
+#include <utility>
 
 namespace {
 

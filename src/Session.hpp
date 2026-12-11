@@ -8,7 +8,6 @@
 
 #include <array>
 #include <deque>
-#include <functional>
 
 /**
  * @brief 한 연결에서 수신과 송신을 각각 하나씩 등록한다.
@@ -17,7 +16,7 @@
  */
 class Session {
 public:
-    using PacketHandler = std::function<void(protocol::Type, std::span<const std::uint8_t>)>;
+    using PacketHandler = protocol::StreamDecoder::FrameHandler;
 
     /// 연결 소켓의 소유권을 인수한다.
     explicit Session(Socket socket);

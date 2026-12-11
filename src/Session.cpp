@@ -2,6 +2,8 @@
 /// @brief IOCP 작업 완료 처리와 소켓 송수신 등록.
 #include "Session.hpp"
 
+#include <utility>
+
 Session::Session(Socket socket) : m_socket(std::move(socket)) {}
 
 void Session::associate(HANDLE port, ULONG_PTR key) {

@@ -8,8 +8,10 @@
 #include <atomic>
 #include <exception>
 #include <iostream>
+#include <string>
 #include <syncstream>
 #include <thread>
+#include <utility>
 
 namespace {
 
