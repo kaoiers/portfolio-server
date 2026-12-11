@@ -49,8 +49,8 @@ inline constexpr auto directions_by_id = []() consteval {
 
 /// 검증된 헤더에서 프레임 처리에 필요한 필드.
 struct Header {
-    std::size_t size; ///< 헤더를 포함한 전체 프레임 크기.
-    Type type;       ///< 헤더의 패킷 ID.
+    std::size_t m_size; ///< 헤더를 포함한 전체 프레임 크기.
+    Type m_type;       ///< 헤더의 패킷 ID.
 };
 
 /**
@@ -109,22 +109,22 @@ public:
      */
     template<class Handler>
     void append(std::span<const std::uint8_t> received, Handler&& handle) {
-        pending_.insert(pending_.end(), received.begin(), received.end());
-        std::span<const std::uint8_t> remaining{pending_};
+        m_pending.insert(m_pending.end(), received.begin(), received.end());
+        std::span<const std::uint8_t> remaining{m_pending};
         while (remaining.size() >= header_size) {
             const auto header = decode_header(remaining.first<header_size>());
-            if (remaining.size() < header.size) {
+            if (remaining.size() < header.m_size) {
                 break;
             }
-            handle(header.type, remaining.subspan(header_size, header.size - header_size));
-            remaining = remaining.subspan(header.size);
+            handle(header.m_type, remaining.subspan(header_size, header.m_size - header_size));
+            remaining = remaining.subspan(header.m_size);
         }
-        const auto consumed = pending_.size() - remaining.size();
-        pending_.erase(pending_.begin(), pending_.begin() + consumed);
+        const auto consumed = m_pending.size() - remaining.size();
+        m_pending.erase(m_pending.begin(), m_pending.begin() + consumed);
     }
 
 private:
-    Bytes pending_;
+    Bytes m_pending;
 };
 
 } // namespace protocol

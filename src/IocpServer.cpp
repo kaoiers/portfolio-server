@@ -32,34 +32,34 @@ Socket open_listener(std::uint16_t port, sockaddr_in& address) {
 } // namespace
 
 IocpServer::IocpServer()
-    : port_(CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 0)) {
-    if (!port_) {
+    : m_port(CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 0)) {
+    if (!m_port) {
         throw network_error("CreateIoCompletionPort", GetLastError());
     }
 }
 
 IocpServer::~IocpServer() {
-    CloseHandle(port_);
+    CloseHandle(m_port);
 }
 
 void IocpServer::stop_workers() {
     {
-        std::unique_lock lock(sessions_mutex_);
-        lobby_.clear();
-        for (auto& entry : sessions_) {
+        std::unique_lock lock(m_sessions_mutex);
+        m_lobby.clear();
+        for (auto& entry : m_sessions) {
             entry.second->close();
         }
 
         // closesocket 이후에도 취소 완료가 도착한다. 완료를 소비할 때까지 세션을 해제하지 않는다.
-        sessions_changed_.wait(lock, [this] { return sessions_.empty(); });
+        m_sessions_changed.wait(lock, [this] { return m_sessions.empty(); });
     }
-    for (std::size_t index = 0; index < workers_.size(); ++index) {
-        PostQueuedCompletionStatus(port_, 0, 0, nullptr);
+    for (std::size_t index = 0; index < m_workers.size(); ++index) {
+        PostQueuedCompletionStatus(m_port, 0, 0, nullptr);
     }
-    for (auto& worker_thread : workers_) {
+    for (auto& worker_thread : m_workers) {
         worker_thread.join();
     }
-    workers_.clear();
+    m_workers.clear();
 }
 
 void IocpServer::run(std::uint16_t port, HANDLE stop_event) {
@@ -78,9 +78,9 @@ void IocpServer::run(std::uint16_t port, HANDLE stop_event) {
 
 void IocpServer::start_workers() {
     const auto worker_count = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
-    workers_.reserve(worker_count);
+    m_workers.reserve(worker_count);
     for (unsigned int index = 0; index < worker_count; ++index) {
-        workers_.emplace_back(&IocpServer::worker, this);
+        m_workers.emplace_back(&IocpServer::worker, this);
     }
 }
 
@@ -116,14 +116,14 @@ void IocpServer::accept_connections(SOCKET listener, HANDLE stop_event) {
 }
 
 void IocpServer::add_session(Socket socket) {
-    std::scoped_lock lock(sessions_mutex_);
-    if (sessions_.size() >= max_sessions || next_key_ == 0) {
+    std::scoped_lock lock(m_sessions_mutex);
+    if (m_sessions.size() >= m_max_sessions || m_next_key == 0) {
         return;
     }
-    const auto id = next_key_++;
+    const auto id = m_next_key++;
     auto session = std::make_unique<Session>(std::move(socket));
-    session->associate(port_, id);
-    auto& active = *sessions_.emplace(id, std::move(session)).first->second;
+    session->associate(m_port, id);
+    auto& active = *m_sessions.emplace(id, std::move(session)).first->second;
     active.start();
     if (active.drained()) {
         remove_session(id);
@@ -131,19 +131,19 @@ void IocpServer::add_session(Socket socket) {
 }
 
 void IocpServer::remove_session(Lobby::PlayerId id) {
-    sessions_.erase(id);
-    sessions_changed_.notify_all();
-    if (lobby_.disconnect(id)) {
+    m_sessions.erase(id);
+    m_sessions_changed.notify_all();
+    if (m_lobby.disconnect(id)) {
         publish_lobby();
     }
 }
 
 void IocpServer::publish_lobby() {
-    const auto room_list = lobby_.room_list();
-    for (const auto& [id, session] : sessions_) {
-        if (lobby_.signed_in(id)) {
+    const auto room_list = m_lobby.room_list();
+    for (const auto& [id, session] : m_sessions) {
+        if (m_lobby.signed_in(id)) {
             session->enqueue(lobby_wire::encode_text(protocol::Type::lobby_snapshot,
-                                                     room_list + lobby_.member_view(id)));
+                                                     room_list + m_lobby.member_view(id)));
         }
     }
 }
@@ -153,24 +153,24 @@ void IocpServer::worker() {
         DWORD transferred{};
         ULONG_PTR key{};
         OVERLAPPED* operation{};
-        const bool succeeded = GetQueuedCompletionStatus(port_, &transferred, &key, &operation, INFINITE);
+        const bool succeeded = GetQueuedCompletionStatus(m_port, &transferred, &key, &operation, INFINITE);
         // 종료 통지는 OVERLAPPED 없이 게시한다. 실패한 I/O도 작업 포인터가 있으면 세션에 전달한다.
         if (!operation) {
             return;
         }
 
         const auto id = static_cast<Lobby::PlayerId>(key);
-        std::scoped_lock lock(sessions_mutex_);
-        auto& session = *sessions_.at(id);
+        std::scoped_lock lock(m_sessions_mutex);
+        auto& session = *m_sessions.at(id);
         session.complete(operation, succeeded, transferred, [&](auto type, auto payload) {
-            protocol::LobbyContext context{lobby_, id};
+            protocol::LobbyContext context{m_lobby, id};
             const auto frame = protocol::respond(type, payload, &context);
             session.enqueue(frame);
-            if (context.refresh_all) {
+            if (context.m_refresh_all) {
                 publish_lobby();
-            } else if (context.refresh_self) {
+            } else if (context.m_refresh_self) {
                 session.enqueue(lobby_wire::encode_text(protocol::Type::lobby_snapshot,
-                                                        lobby_.room_list() + lobby_.member_view(id)));
+                                                        m_lobby.room_list() + m_lobby.member_view(id)));
             }
         });
         if (session.drained()) {

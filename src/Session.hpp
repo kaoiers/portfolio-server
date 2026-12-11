@@ -36,24 +36,24 @@ public:
 
 private:
     struct Operation {
-        OVERLAPPED overlapped{};
-        WSABUF buffer{};
-        bool pending{};
+        OVERLAPPED m_overlapped{};
+        WSABUF m_buffer{};
+        bool m_pending{};
     };
 
     void receive();
     void send();
     void complete_send(DWORD transferred);
 
-    static constexpr std::size_t max_queued_bytes = 256 * 1024;
-    Socket socket_;
-    Operation read_;
-    Operation write_;
-    DWORD receive_flags_{};
-    std::array<std::uint8_t, 8192> input_{};
-    protocol::StreamDecoder decoder_;
-    std::deque<protocol::Bytes> output_;
-    std::size_t queued_bytes_{};
-    std::size_t sent_{};
-    bool closing_{};
+    static constexpr std::size_t m_max_queued_bytes = 256 * 1024;
+    Socket m_socket;
+    Operation m_read;
+    Operation m_write;
+    DWORD m_receive_flags{};
+    std::array<std::uint8_t, 8192> m_input{};
+    protocol::StreamDecoder m_decoder;
+    std::deque<protocol::Bytes> m_output;
+    std::size_t m_queued_bytes{};
+    std::size_t m_sent{};
+    bool m_closing{};
 };

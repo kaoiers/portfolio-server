@@ -2,10 +2,10 @@
 /// @brief IOCP 작업 완료 처리와 소켓 송수신 등록.
 #include "Session.hpp"
 
-Session::Session(Socket socket) : socket_(std::move(socket)) {}
+Session::Session(Socket socket) : m_socket(std::move(socket)) {}
 
 void Session::associate(HANDLE port, ULONG_PTR key) {
-    if (!CreateIoCompletionPort(reinterpret_cast<HANDLE>(socket_.get()), port, key, 0)) {
+    if (!CreateIoCompletionPort(reinterpret_cast<HANDLE>(m_socket.get()), port, key, 0)) {
         throw network_error("CreateIoCompletionPort (socket)", GetLastError());
     }
 }
@@ -15,21 +15,21 @@ void Session::start() {
 }
 
 void Session::complete(OVERLAPPED* operation, bool succeeded, DWORD transferred, const PacketHandler& handle) {
-    const bool receiving = operation == &read_.overlapped;
-    auto& completed = receiving ? read_ : write_;
-    completed.pending = false;
-    if (closing_ || !succeeded || transferred == 0) {
+    const bool receiving = operation == &m_read.m_overlapped;
+    auto& completed = receiving ? m_read : m_write;
+    completed.m_pending = false;
+    if (m_closing || !succeeded || transferred == 0) {
         close();
         return;
     }
     try {
         if (receiving) {
-            decoder_.append(std::span(input_).first(transferred), [&](auto type, auto payload) {
-                if (!closing_) {
+            m_decoder.append(std::span(m_input).first(transferred), [&](auto type, auto payload) {
+                if (!m_closing) {
                     handle(type, payload);
                 }
             });
-            if (!closing_) {
+            if (!m_closing) {
                 receive();
             }
         } else {
@@ -41,69 +41,69 @@ void Session::complete(OVERLAPPED* operation, bool succeeded, DWORD transferred,
 }
 
 void Session::enqueue(std::span<const std::uint8_t> frame) noexcept {
-    if (closing_) {
+    if (m_closing) {
         return;
     }
-    if (frame.size() > max_queued_bytes - queued_bytes_) {
+    if (frame.size() > m_max_queued_bytes - m_queued_bytes) {
         close();
         return;
     }
     try {
-        output_.emplace_back(frame.begin(), frame.end());
+        m_output.emplace_back(frame.begin(), frame.end());
     } catch (const std::exception&) {
         close();
         return;
     }
-    queued_bytes_ += frame.size();
-    if (!write_.pending) {
+    m_queued_bytes += frame.size();
+    if (!m_write.m_pending) {
         send();
     }
 }
 
 void Session::complete_send(DWORD transferred) {
-    sent_ += transferred;
-    if (sent_ == output_.front().size()) {
-        queued_bytes_ -= output_.front().size();
-        output_.pop_front();
-        sent_ = 0;
+    m_sent += transferred;
+    if (m_sent == m_output.front().size()) {
+        m_queued_bytes -= m_output.front().size();
+        m_output.pop_front();
+        m_sent = 0;
     }
-    if (!output_.empty()) {
+    if (!m_output.empty()) {
         send();
     }
 }
 
 void Session::close() {
-    closing_ = true;
-    socket_.close();
+    m_closing = true;
+    m_socket.close();
 }
 
 bool Session::drained() const {
-    return closing_ && !read_.pending && !write_.pending;
+    return m_closing && !m_read.m_pending && !m_write.m_pending;
 }
 
 void Session::receive() {
-    read_.overlapped = {};
-    receive_flags_ = 0;
-    read_.buffer.buf = reinterpret_cast<char*>(input_.data());
-    read_.buffer.len = static_cast<ULONG>(input_.size());
-    const int result = WSARecv(socket_.get(), &read_.buffer, 1, nullptr, &receive_flags_,
-                               &read_.overlapped, nullptr);
+    m_read.m_overlapped = {};
+    m_receive_flags = 0;
+    m_read.m_buffer.buf = reinterpret_cast<char*>(m_input.data());
+    m_read.m_buffer.len = static_cast<ULONG>(m_input.size());
+    const int result = WSARecv(m_socket.get(), &m_read.m_buffer, 1, nullptr, &m_receive_flags,
+                               &m_read.m_overlapped, nullptr);
     // 즉시 성공과 WSA_IO_PENDING 모두 IOCP 완료 통지를 기다린다.
-    read_.pending = result != SOCKET_ERROR || WSAGetLastError() == WSA_IO_PENDING;
-    if (!read_.pending) {
+    m_read.m_pending = result != SOCKET_ERROR || WSAGetLastError() == WSA_IO_PENDING;
+    if (!m_read.m_pending) {
         close();
     }
 }
 
 void Session::send() {
-    auto& frame = output_.front();
-    write_.overlapped = {};
-    write_.buffer.buf = reinterpret_cast<char*>(frame.data() + sent_);
-    write_.buffer.len = static_cast<ULONG>(frame.size() - sent_);
+    auto& frame = m_output.front();
+    m_write.m_overlapped = {};
+    m_write.m_buffer.buf = reinterpret_cast<char*>(frame.data() + m_sent);
+    m_write.m_buffer.len = static_cast<ULONG>(frame.size() - m_sent);
     // 덱의 앞 프레임은 완료 통지가 올 때까지 유지한다.
-    const int result = WSASend(socket_.get(), &write_.buffer, 1, nullptr, 0, &write_.overlapped, nullptr);
-    write_.pending = result != SOCKET_ERROR || WSAGetLastError() == WSA_IO_PENDING;
-    if (!write_.pending) {
+    const int result = WSASend(m_socket.get(), &m_write.m_buffer, 1, nullptr, 0, &m_write.m_overlapped, nullptr);
+    m_write.m_pending = result != SOCKET_ERROR || WSAGetLastError() == WSA_IO_PENDING;
+    if (!m_write.m_pending) {
         close();
     }
 }

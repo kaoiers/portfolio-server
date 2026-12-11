@@ -48,7 +48,7 @@ void verify_response(SOCKET socket, protocol::Type expected, std::span<const std
     std::array<std::uint8_t, protocol::header_size> bytes{};
     receive_exactly(socket, bytes);
     const auto header = protocol::decode_header(bytes);
-    if (header.type != expected || header.size != bytes.size() + payload.size()) {
+    if (header.m_type != expected || header.m_size != bytes.size() + payload.size()) {
         throw std::runtime_error("Unexpected response header");
     }
     protocol::Bytes body(payload.size());
@@ -59,17 +59,17 @@ void verify_response(SOCKET socket, protocol::Type expected, std::span<const std
 }
 
 struct LobbyMessage {
-    protocol::Type type;
-    protocol::Bytes payload;
+    protocol::Type m_type;
+    protocol::Bytes m_payload;
 };
 
 LobbyMessage read_lobby_message(SOCKET socket) {
     std::array<std::uint8_t, protocol::header_size> header_bytes{};
     receive_exactly(socket, header_bytes);
     const auto header = protocol::decode_header(header_bytes);
-    protocol::Bytes payload(header.size - header_bytes.size());
+    protocol::Bytes payload(header.m_size - header_bytes.size());
     receive_exactly(socket, payload);
-    return {header.type, std::move(payload)};
+    return {header.m_type, std::move(payload)};
 }
 
 /// 명령 입력과 독립적으로 방 목록과 참가자 상태를 출력한다.
@@ -77,9 +77,9 @@ void read_lobby_events(SOCKET socket) {
     using protocol::Type;
     for (;;) {
         const auto message = read_lobby_message(socket);
-        const auto text = lobby_wire::text_view(message.payload);
+        const auto text = lobby_wire::text_view(message.m_payload);
         std::osyncstream output(std::cout);
-        switch (message.type) {
+        switch (message.m_type) {
         case Type::lobby_result:
             output << text << '\n';
             break;
@@ -96,9 +96,9 @@ void read_lobby_events(SOCKET socket) {
 bool send_lobby_command(SOCKET socket, std::string_view line) {
     using protocol::Type;
     struct Command {
-        std::string_view name;
-        Type type;
-        std::size_t max_argument;
+        std::string_view m_name;
+        Type m_type;
+        std::size_t m_max_argument;
     };
     constexpr std::array commands{
         Command{"list", Type::list_rooms, 0},
@@ -112,9 +112,9 @@ bool send_lobby_command(SOCKET socket, std::string_view line) {
     const auto name = line.substr(0, space);
     const auto argument = space == std::string_view::npos ? std::string_view{} : line.substr(space + 1);
     for (const auto& command : commands) {
-        if (command.name == name && argument.size() <= command.max_argument &&
-            (command.max_argument == 0 || !argument.empty())) {
-            send_all(socket, lobby_wire::encode_text(command.type, argument));
+        if (command.m_name == name && argument.size() <= command.m_max_argument &&
+            (command.m_max_argument == 0 || !argument.empty())) {
+            send_all(socket, lobby_wire::encode_text(command.m_type, argument));
             return true;
         }
     }
@@ -128,8 +128,8 @@ void run_lobby(SOCKET socket, std::string_view nickname) {
     }
     send_all(socket, lobby_wire::encode_text(Type::lobby_login, nickname));
     const auto login = read_lobby_message(socket);
-    const auto result = lobby_wire::text_view(login.payload);
-    if (login.type != Type::lobby_result || result != "OK") {
+    const auto result = lobby_wire::text_view(login.m_payload);
+    if (login.m_type != Type::lobby_result || result != "OK") {
         throw std::runtime_error("Login failed: " + std::string(result));
     }
 

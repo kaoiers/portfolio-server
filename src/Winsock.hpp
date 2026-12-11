@@ -36,29 +36,29 @@ public:
 /// 소켓 핸들을 단독 소유하는 이동 전용 객체. 소멸 시 closesocket을 호출한다.
 class Socket {
 public:
-    explicit Socket(SOCKET value) : value_(value) {
+    explicit Socket(SOCKET value) : m_value(value) {
         if (value == INVALID_SOCKET) {
             throw network_error("socket", WSAGetLastError());
         }
     }
 
     ~Socket() { close(); }
-    Socket(Socket&& other) noexcept : value_(std::exchange(other.value_, INVALID_SOCKET)) {}
+    Socket(Socket&& other) noexcept : m_value(std::exchange(other.m_value, INVALID_SOCKET)) {}
     Socket(const Socket&) = delete;
     Socket& operator=(const Socket&) = delete;
 
     /// 소유권 이전 없이 Winsock 호출에 사용할 핸들을 반환한다.
-    SOCKET get() const { return value_; }
+    SOCKET get() const { return m_value; }
 
     /// 소유한 소켓을 닫는다. 이미 닫은 객체에도 다시 호출할 수 있다.
     void close() {
-        if (value_ != INVALID_SOCKET) {
-            closesocket(std::exchange(value_, INVALID_SOCKET));
+        if (m_value != INVALID_SOCKET) {
+            closesocket(std::exchange(m_value, INVALID_SOCKET));
         }
     }
 
 private:
-    SOCKET value_;
+    SOCKET m_value;
 };
 
 /**

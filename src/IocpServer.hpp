@@ -42,12 +42,12 @@ private:
     /// 완료 통지를 세션에 전달하고, 세션이 닫혔으면 소유 목록에서 제거한다.
     void worker();
 
-    static constexpr std::size_t max_sessions = 256;
-    HANDLE port_{};
-    std::vector<std::thread> workers_;
-    std::mutex sessions_mutex_; ///< 세션 I/O 완료 및 로비 상태 변경과 발신 순서를 직렬화한다.
-    std::condition_variable sessions_changed_;
-    std::unordered_map<Lobby::PlayerId, std::unique_ptr<Session>> sessions_;
-    Lobby lobby_;
-    Lobby::PlayerId next_key_ = 1;
+    static constexpr std::size_t m_max_sessions = 256;
+    HANDLE m_port{};
+    std::vector<std::thread> m_workers;
+    std::mutex m_sessions_mutex; ///< 세션 I/O 완료 및 로비 상태 변경과 발신 순서를 직렬화한다.
+    std::condition_variable m_sessions_changed;
+    std::unordered_map<Lobby::PlayerId, std::unique_ptr<Session>> m_sessions;
+    Lobby m_lobby;
+    Lobby::PlayerId m_next_key = 1;
 };
